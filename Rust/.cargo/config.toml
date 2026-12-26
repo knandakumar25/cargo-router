@@ -1,0 +1,3 @@
+[env]
+# librdkafka's CMake files predate CMake 4, which needs this to configure them.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

@@ -1,5 +1,5 @@
 target/
-!.mvn/wrapper/maven-wrapper.jar
+!**/.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 
@@ -28,3 +28,21 @@ target/
 Thumbs.db
 
 .fake
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+
+# C#
+CSharp/**/bin/
+CSharp/**/obj/
+
+# Go
+Go/cargo-router
+Go/*.exe
+
+# Node.js
+node_modules/
+
+# Rust is covered by target/ above
