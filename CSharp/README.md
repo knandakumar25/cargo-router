@@ -1,13 +1,42 @@
 # cargo-router (C#)
 
-C# port of the [Java service](../Java/README.md): same port, endpoints, Kafka topics, JSON and routing rules.
-Built with ASP.NET Core, Confluent.Kafka and EF Core over in-memory SQLite. Needs the .NET 11 SDK.
+Weather-aware cargo routing as a library: build a route, assess its weather risk, and get a safer one when it
+is worth switching. .NET 11, MIT license.
+
+## Use it as a library
+
+```
+dotnet add package CargoRouter
+```
+
+```csharp
+using CargoRouter;
+
+var router = new Router(new WeatherMonitor(new HttpClient())); // threshold 0.65, min improvement 0.10
+var route = router.BuildRoute("Chicago", "Nashville");
+Console.WriteLine(await router.AssessAsync(route));
+var advice = await router.RecommendAsync(route); // null: keep the current route
+if (advice is not null) Console.WriteLine($"{advice.NewRoute} {advice.NewRisk}");
+```
+
+Routes are comma-separated city names. Only the built-in freight hubs are known.
+Weather comes from the free [Open-Meteo API](https://open-meteo.com/en/terms) (check its terms for commercial use).
+To use your own source, implement `IWeatherSource`. If the weather cannot be fetched, the city counts as zero risk.
+
+## The service
+
+The [repository](https://github.com/knandakumar25/cargo-router/tree/main/CSharp) also has a Kafka service with a
+REST API built on this library, a port of the
+[Java service](https://github.com/knandakumar25/cargo-router/tree/main/Java). It is the `CargoRouter.Service`
+project and is not part of the package.
+
+## Develop
 
 Start Kafka and create the topics with steps 1-3 of the Java README, then from this folder:
 
 ```powershell
-dotnet test CargoRouter.Tests      # 36 tests, no broker needed
-dotnet run --project CargoRouter
+dotnet test CargoRouter.Tests      # 40 tests, no broker needed
+dotnet run --project CargoRouter.Service
 ```
 
 Send the sample shipment and query it with steps 5-6 of the Java README.

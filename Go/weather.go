@@ -1,10 +1,9 @@
-package main
+package cargorouter
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"time"
 )
@@ -24,10 +23,16 @@ var cityCoords = map[string][2]float64{
 	"Baltimore": {39.2904, -76.6122},
 }
 
-type weatherReport struct {
-	windSpeedKph float64
-	weatherCode  int
-	riskScore    float64
+// WeatherReport is the current weather at one city.
+type WeatherReport struct {
+	WindSpeedKph float64
+	WeatherCode  int
+	RiskScore    float64
+}
+
+// WeatherSource supplies the weather for a city. Implement it to replace Open-Meteo.
+type WeatherSource interface {
+	Assess(ctx context.Context, city string) WeatherReport
 }
 
 // codeToRisk maps a WMO weather code and wind speed to a [0,1] risk score.
@@ -52,42 +57,51 @@ func codeToRisk(code int, windKph float64) float64 {
 	return min(base+min((windKph/80.0)*0.15, 0.15), 1.0)
 }
 
-type weatherMonitor struct {
-	apiURL string
-	client *http.Client
+// OpenMeteo is the default WeatherSource.
+type OpenMeteo struct {
+	// OnError, if set, is told when a city's weather cannot be fetched.
+	OnError func(city string, err error)
+	apiURL  string
+	client  *http.Client
 }
 
-func newWeatherMonitor(apiURL string) *weatherMonitor {
-	return &weatherMonitor{apiURL: apiURL, client: &http.Client{Timeout: 10 * time.Second}}
+// NewOpenMeteo returns a WeatherSource that reads from apiURL; empty means the public API.
+func NewOpenMeteo(apiURL string) *OpenMeteo {
+	if apiURL == "" {
+		apiURL = "https://api.open-meteo.com/v1/forecast"
+	}
+	return &OpenMeteo{apiURL: apiURL, client: &http.Client{Timeout: 10 * time.Second}}
 }
 
-// assess fails open: any API problem yields a zero-risk report.
-func (m *weatherMonitor) assess(ctx context.Context, city string) weatherReport {
+// Assess fails open: any API problem yields a zero-risk report.
+func (m *OpenMeteo) Assess(ctx context.Context, city string) WeatherReport {
 	coords, ok := cityCoords[city]
 	if !ok {
-		return weatherReport{}
+		return WeatherReport{}
 	}
 	report, err := m.fetch(ctx, coords)
 	if err != nil {
-		log.Printf("Weather API unavailable for %s (%v), defaulting to zero risk", city, err)
-		return weatherReport{}
+		if m.OnError != nil {
+			m.OnError(city, err)
+		}
+		return WeatherReport{}
 	}
 	return report
 }
 
-func (m *weatherMonitor) fetch(ctx context.Context, coords [2]float64) (weatherReport, error) {
+func (m *OpenMeteo) fetch(ctx context.Context, coords [2]float64) (WeatherReport, error) {
 	url := fmt.Sprintf("%s?latitude=%v&longitude=%v&current_weather=true", m.apiURL, coords[0], coords[1])
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return weatherReport{}, err
+		return WeatherReport{}, err
 	}
 	response, err := m.client.Do(request)
 	if err != nil {
-		return weatherReport{}, err
+		return WeatherReport{}, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return weatherReport{}, fmt.Errorf("HTTP %d", response.StatusCode)
+		return WeatherReport{}, fmt.Errorf("HTTP %d", response.StatusCode)
 	}
 	var body struct {
 		Current *struct {
@@ -96,11 +110,11 @@ func (m *weatherMonitor) fetch(ctx context.Context, coords [2]float64) (weatherR
 		} `json:"current_weather"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-		return weatherReport{}, err
+		return WeatherReport{}, err
 	}
 	if body.Current == nil {
-		return weatherReport{}, fmt.Errorf("no current_weather in response")
+		return WeatherReport{}, fmt.Errorf("no current_weather in response")
 	}
 	code, wind := body.Current.Code, body.Current.Wind
-	return weatherReport{windSpeedKph: wind, weatherCode: code, riskScore: codeToRisk(code, wind)}, nil
+	return WeatherReport{WindSpeedKph: wind, WeatherCode: code, RiskScore: codeToRisk(code, wind)}, nil
 }

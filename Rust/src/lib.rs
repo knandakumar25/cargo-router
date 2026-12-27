@@ -1,8 +1,10 @@
-//! Rust port of the weather-aware cargo routing service.
+//! Weather-aware cargo routing: assess a route's weather risk and get a safer one.
+//!
+//! Start with [`Router`].
 pub mod agents;
 pub mod aggregator;
-pub mod api;
-pub mod config;
-pub mod listener;
-pub mod repository;
+pub mod router;
 pub mod weather;
+
+pub use router::{Recommendation, Router};
+pub use weather::{OpenMeteo, WeatherReport, WeatherSource};

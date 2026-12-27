@@ -77,12 +77,20 @@ struct Current {
     windspeed: f64,
 }
 
-pub struct WeatherMonitor {
+/// Supplies the weather for a city. Implement it to replace Open-Meteo.
+pub trait WeatherSource {
+    fn assess(&self, city: &str) -> impl Future<Output = WeatherReport> + Send;
+}
+
+/// The default [`WeatherSource`].
+pub struct OpenMeteo {
     api_url: String,
     client: reqwest::Client,
 }
 
-impl WeatherMonitor {
+impl OpenMeteo {
+    pub const URL: &str = "https://api.open-meteo.com/v1/forecast";
+
     pub fn new(api_url: &str) -> reqwest::Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
@@ -91,28 +99,6 @@ impl WeatherMonitor {
             api_url: api_url.into(),
             client,
         })
-    }
-
-    /// Fails open: any API problem yields a zero-risk report.
-    pub async fn assess(&self, city: &str) -> WeatherReport {
-        let Some((latitude, longitude)) = coordinates(city) else {
-            return WeatherReport::default();
-        };
-        match self.fetch(latitude, longitude).await {
-            Ok(Some(current)) => WeatherReport {
-                wind_speed_kph: current.windspeed,
-                weather_code: current.weathercode,
-                risk_score: code_to_risk(current.weathercode, current.windspeed),
-            },
-            Ok(None) => {
-                log::warn!("Null weather response for {city} - returning zero-risk");
-                WeatherReport::default()
-            }
-            Err(error) => {
-                log::warn!("Weather API unavailable for {city} ({error}), defaulting to zero risk");
-                WeatherReport::default()
-            }
-        }
     }
 
     async fn fetch(
@@ -133,5 +119,29 @@ impl WeatherMonitor {
             .text()
             .await?;
         Ok(serde_json::from_str::<Response>(&body)?.current_weather)
+    }
+}
+
+impl WeatherSource for OpenMeteo {
+    /// Fails open: any API problem yields a zero-risk report.
+    async fn assess(&self, city: &str) -> WeatherReport {
+        let Some((latitude, longitude)) = coordinates(city) else {
+            return WeatherReport::default();
+        };
+        match self.fetch(latitude, longitude).await {
+            Ok(Some(current)) => WeatherReport {
+                wind_speed_kph: current.windspeed,
+                weather_code: current.weathercode,
+                risk_score: code_to_risk(current.weathercode, current.windspeed),
+            },
+            Ok(None) => {
+                log::warn!("Null weather response for {city} - returning zero-risk");
+                WeatherReport::default()
+            }
+            Err(error) => {
+                log::warn!("Weather API unavailable for {city} ({error}), defaulting to zero risk");
+                WeatherReport::default()
+            }
+        }
     }
 }

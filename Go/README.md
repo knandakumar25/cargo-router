@@ -1,12 +1,45 @@
 # cargo-router (Go)
 
-Go port of the [Java service](../Java/README.md): same port, endpoints, Kafka topics, JSON and routing rules.
-Built with net/http, franz-go and modernc SQLite (no C compiler needed).
+Weather-aware cargo routing as a library: build a route, assess its weather risk, and get a safer one when it
+is worth switching. The library itself uses only the standard library. MIT license.
+
+## Use it as a library
+
+```
+go get github.com/knandakumar25/cargo-router/Go
+```
+
+```go
+import cargorouter "github.com/knandakumar25/cargo-router/Go"
+
+router := cargorouter.New() // RiskThreshold 0.65, MinImprovement 0.10
+route, err := router.BuildRoute("Chicago", "Nashville")
+if err != nil {
+    return err
+}
+fmt.Println(router.Assess(ctx, route)) // risk score and trigger
+if advice, ok := router.Recommend(ctx, route); ok {
+    fmt.Println(advice.NewRoute, advice.NewRisk)
+}
+```
+
+Routes are comma-separated city names. Only the built-in freight hubs are known.
+Weather comes from the free [Open-Meteo API](https://open-meteo.com/en/terms) (check its terms for commercial use).
+To use your own source, set `router.Weather` to any `WeatherSource`. If the weather cannot be fetched, the city
+counts as zero risk.
+
+## The service
+
+The [repository](https://github.com/knandakumar25/cargo-router/tree/main/Go) also has a Kafka service with a REST API built on this library, a port of the
+[Java service](https://github.com/knandakumar25/cargo-router/tree/main/Java). It is a separate module in `service/`, so importing the library adds no dependencies.
+
+## Develop
 
 Start Kafka and create the topics with steps 1-3 of the Java README, then from this folder:
 
 ```powershell
 go test ./...      # no broker needed
+cd service
 go run .
 ```
 

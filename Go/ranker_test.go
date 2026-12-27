@@ -1,4 +1,4 @@
-package main
+package cargorouter
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 
 type fakeAssessor func(waypoints []string) float64
 
-func (f fakeAssessor) score(_ context.Context, waypoints []string) assessment {
-	return assessment{f(waypoints), "TEST"}
+func (f fakeAssessor) score(_ context.Context, waypoints []string) Assessment {
+	return Assessment{f(waypoints), "TEST"}
 }
 
 func fakeRanker(alternatives [][]string, risk fakeAssessor) *routeRanker {

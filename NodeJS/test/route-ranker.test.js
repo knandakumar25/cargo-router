@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRouteRanker } from '../src/agents.js';
+import { createRouteRanker } from '../src/router.js';
 
 const ranker = (alternatives, risk) => createRouteRanker(
   { score: async (w) => ({ riskScore: risk(w), trigger: 'TEST' }) },

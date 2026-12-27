@@ -5,13 +5,44 @@
 
 ---
 
+This folder holds two Maven modules:
+
+- `core/`: the **library** (`io.github.knandakumar25:cargo-router`), with no Spring, Kafka or database. This is what
+  gets published.
+- `service/`: the Spring Boot microservice described below, built on the library. It is not published.
+
+## Use it as a library
+
+```xml
+<dependency>
+    <groupId>io.github.knandakumar25</groupId>
+    <artifactId>cargo-router</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+```java
+var router = new Router(new OpenMeteoWeather());   // threshold 0.65, min improvement 0.10
+String route = router.buildRoute("Chicago", "Nashville");
+System.out.println(router.assess(route));          // risk score and trigger
+router.recommend(route)                            // empty: keep the current route
+      .ifPresent(advice -> System.out.println(advice.newRoute() + " " + advice.newRisk()));
+```
+
+Classes are in `io.github.knandakumar25.cargorouter`. Needs Java 25. Routes are comma-separated city names, and only
+the built-in freight hubs are known. Weather comes from the free [Open-Meteo API](https://open-meteo.com/en/terms)
+(check its terms for commercial use). To use your own source, pass any `WeatherSource` to `Router`. If the weather
+cannot be fetched, the city counts as zero risk. MIT license.
+
+---
+
 ## Project Overview
 
 `cargo-router` is a production-grade Spring Boot 3.5 microservice that operates as a fully autonomous routing agent for ground freight shipments. The system ingests cargo events from an Apache Kafka 4.2 topic, persists state through Spring Data JPA into an embedded H2 database, and executes a background agentic loop that continuously monitors every active shipment against live weather conditions sourced from the Open-Meteo REST API.
 
 When a route's assessed risk score crosses a configurable threshold (`general.risk-threshold: 0.65`), the loop generates a ranked set of alternative paths using a `PriorityQueue`-based min-heap, selects the globally optimal route via a weighted composite score function, and publishes a `RerouteCommand` back to Kafka — all within a single, self-contained 60-second decision cycle. Every committed reroute is written to an immutable `RouteDecision` audit record in H2, creating a complete, queryable history of every autonomous action taken by the system.
 
-The architecture mirrors enterprise-grade, event-driven patterns commonly deployed in high-throughput retail logistics pipelines and financial transaction processing systems. It leverages a robust, asynchronous decoupled messaging model utilizing a Kafka `JsonDeserializer` serialization strategy, structured JPA/H2 persistence for transactional consistency, and an isolated `RestTemplate` HTTP client pattern for reliable external service integration.
+The architecture mirrors enterprise-grade, event-driven patterns commonly deployed in high-throughput retail logistics pipelines and financial transaction processing systems. It leverages a robust, asynchronous decoupled messaging model utilizing a Kafka `JsonDeserializer` serialization strategy, structured JPA/H2 persistence for transactional consistency, and an isolated `java.net.http` client for reliable external service integration.
 
 ---
 
@@ -28,13 +59,13 @@ Inbound `CargoShipment` JSON events are consumed from the `cargo-updates` topic 
 | Phase | Component | Action |
 |---|---|---|
 | ① Monitor | `ShipmentRepository` | Load all `ACTIVE` and `REROUTED` shipment records |
-| ② Assess | `RiskAssessor` + `WeatherMonitor` | Score the current route by querying live weather for each waypoint |
+| ② Assess | `RiskAssessor` + `WeatherSource` | Score the current route by querying live weather for each waypoint |
 | ③ Predict | `RouteRanker` | Build a min-heap of alternative routes; extract the global minimum composite cost |
 | ④ Act | `RerouteDecider` | Publish `RerouteCommand` to Kafka; persist immutable `RouteDecision` audit record |
 
 ### Live Weather Risk Assessment
 
-`WeatherMonitor` queries `https://api.open-meteo.com/v1/forecast` with latitude/longitude coordinates drawn from a static registry of **34 major North American freight hubs** (Chicago, Dallas, Atlanta, Los Angeles, Seattle, New York, Houston, Denver, and 26 others). The WMO weather interpretation code returned by the API is mapped to a base risk score on a continuous `[0.0, 1.0]` scale:
+`OpenMeteoWeather` queries `https://api.open-meteo.com/v1/forecast` with latitude/longitude coordinates drawn from a static registry of **34 major North American freight hubs** (Chicago, Dallas, Atlanta, Los Angeles, Seattle, New York, Houston, Denver, and 26 others). The WMO weather interpretation code returned by the API is mapped to a base risk score on a continuous `[0.0, 1.0]` scale:
 
 | WMO Code Range | Condition | Base Risk |
 |---|---|---|
@@ -71,7 +102,7 @@ Every committed routing action is persisted as an immutable `RouteDecision` JPA 
 | Messaging | Apache Kafka (KRaft, no ZooKeeper) | 4.2 |
 | Persistence | Spring Data JPA + Hibernate | (Boot-managed) |
 | Database | H2 In-Memory | (Boot-managed) |
-| HTTP Client | Spring `RestTemplate` | (Boot-managed) |
+| HTTP Client | `java.net.http.HttpClient` | JDK 25 |
 | Scheduling | Spring `@Scheduled` + JDK Virtual Threads | JDK 25 |
 | Testing | JUnit 5 + Mockito + AssertJ | (Boot-managed) |
 | Build | Apache Maven (Wrapper included) | 3.x |
@@ -106,7 +137,7 @@ Every committed routing action is persisted as an immutable `RouteDecision` JPA 
    ┌─────────────────────────────────────────────────┴──────────┐
    │                AgenticLoop  (@Scheduled)                    │
    │                                                             │
-   │  ① Monitor  → ② Assess (RiskAssessor + WeatherMonitor)    │
+   │  ① Monitor  → ② Assess (RiskAssessor + WeatherSource)     │
    │  ③ Predict  → ④ Act    (RouteRanker heap + RerouteDecider) │
    └──────────────────────────────────────┬─────────────────────┘
                                           │ HTTPS GET
@@ -132,7 +163,7 @@ A `CargoShipment` JSON packet arrives on the `cargo-updates` topic (partition `c
 Every 60 seconds, `AgenticLoop.cycle()` calls `ShipmentRepository.findByStatus("ACTIVE")` and `findByStatus("REROUTED")` to collect all shipments under active surveillance.
 
 **4. Risk Assessment**  
-`RiskAssessor.score()` iterates over every comma-delimited waypoint in `ShipmentRecord.currentRoute`, calling `WeatherMonitor.assess(city)` for each. The highest individual waypoint risk and its `trigger` label are returned as a `RiskAssessor.AssessmentResult` sealed record.
+`RiskAssessor.score()` iterates over every comma-delimited waypoint in `ShipmentRecord.currentRoute`, calling `WeatherSource.assess(city)` for each. The highest individual waypoint risk and its `trigger` label are returned as a `RiskAssessor.AssessmentResult` sealed record.
 
 **5. Heap Ranking**  
 If the current risk exceeds `0.65`, `RouteRanker.rank()` delegates to `ShipmentAggregator.buildAlternatives()` which generates all first-hop-distinct paths from the origin. Each candidate is inserted into a `PriorityQueue<RouteCandidate>`. A single `heap.poll()` surfaces the globally minimum composite score in O(k log k).
@@ -159,11 +190,11 @@ The embedded H2 management console is available at:
 
 ## Verification & Test Suite
 
-The project ships with **36 JUnit 5 unit tests** across two classes. The entire suite runs with **zero Spring context initialization and zero H2 database connections** — all external dependencies are replaced by Mockito stubs.
+The project ships with **40 JUnit 5 unit tests** across three classes, all in `core/`. The entire suite runs with **zero Spring context initialization and zero H2 database connections** — all external dependencies are replaced by Mockito stubs.
 
 ### Test Architecture Principles
 
-- **Complete Mockito Isolation** — `ShipmentRepository`, `RiskAssessor`, and `ShipmentAggregator` are all replaced via `@ExtendWith(MockitoExtension.class)`, ensuring no broker, no database, and no HTTP traffic is required.
+- **Complete Mockito Isolation** — `RiskAssessor` and `ShipmentAggregator` are replaced via `@ExtendWith(MockitoExtension.class)`, ensuring no broker, no database, and no HTTP traffic is required.
 - **Zero-NPE Defensive Coverage** — Every null, blank, short, and corrupt input path is explicitly exercised via `@NullAndEmptySource`, `@ValueSource`, and `@CsvSource` parameterized annotations.
 - **Power-of-Two Heap Boundary Verification** — `RouteRankerTest` drives exactly **1, 2, 4, and 8 candidates** (2⁰ through 2³) through the `PriorityQueue` to assert correct sift-down promotion and global minimum extraction at each internal array resize boundary.
 - **Composite Score Arithmetic Precision** — Heap poll results are verified against independently computed `compositeScore` values using `assertThat(...).isCloseTo(..., within(1e-9))`.
@@ -174,7 +205,8 @@ The project ships with **36 JUnit 5 unit tests** across two classes. The entire 
 |---|---|---|
 | `RouteRankerTest` | 18 | Heap boundary behavior; empty/single-waypoint edge cases; Mockito isolation |
 | `ShipmentAggregatorTest` | 18 | UUID catalog resolution; DFS graph traversal; null/corrupt input safety; route structural invariants |
-| **Total** | **36** | |
+| `RouterTest` | 4 | The public API: recommend or keep a route |
+| **Total** | **40** | |
 
 ### Key Test Cases
 
@@ -334,13 +366,15 @@ From the `Java` folder of the repository, boot the Spring container:
 **On macOS / Linux**
 
 ```bash
-./mvnw spring-boot:run
+./mvnw install -DskipTests
+./mvnw -f service/pom.xml spring-boot:run
 ```
 
 **On Windows (PowerShell)**
 
 ```powershell
-.\mvnw spring-boot:run
+.\mvnw install -DskipTests
+.\mvnw -f service/pom.xml spring-boot:run
 ```
 
 The microservice will boot on port **28500**. Watch the log output for these three lines that confirm a healthy startup:
@@ -430,40 +464,37 @@ JDBC URL: `jdbc:h2:mem:cargorouterdb` | User: `sa` | Password: *(blank)*
 ## Project Structure
 
 ```
-src/
-├── main/java/com/logistics/cargorouter/
-│   ├── CargoRouterApplication.java          # Entry point; @EnableScheduling; RestTemplate bean
-│   ├── agent/
-│   │   ├── AgenticLoop.java                 # @Scheduled 4-phase decision cycle (60 s fixed delay)
-│   │   ├── RerouteDecider.java              # Improvement gate; Kafka publish; JPA audit write
-│   │   ├── RiskAssessor.java                # Worst-waypoint max-risk aggregation; trigger labeling
-│   │   ├── RouteRanker.java                 # PriorityQueue<RouteCandidate> min-heap; O(k log k)
-│   │   └── WeatherMonitor.java              # Open-Meteo REST client; 34-city coordinate registry
-│   ├── component/
-│   │   ├── RouteStatusController.java       # REST controller: /shipment/** endpoints
-│   │   ├── ShipmentAggregator.java          # DFS corridor graph (21 hubs); UUID catalog resolver
-│   │   └── ShipmentListener.java            # @KafkaListener; null validation; idempotent ingestion
-│   ├── entity/
-│   │   ├── RouteDecision.java               # JPA audit entity → route_decision table
-│   │   └── ShipmentRecord.java              # JPA shipment entity → shipment_record table
-│   ├── foundation/
-│   │   ├── CargoShipment.java               # Kafka inbound DTO (JsonDeserializer target)
-│   │   ├── RerouteCommand.java              # Kafka outbound DTO
-│   │   ├── RouteCandidate.java              # Comparable heap node; compositeScore formula
-│   │   └── WeatherReport.java               # Open-Meteo response value object
-│   └── repository/
-│       ├── RouteDecisionRepository.java     # findByShipmentIdOrderByDecidedAtDesc()
-│       └── ShipmentRepository.java          # findByStatus(); findByShipmentId()
-└── test/java/com/logistics/cargorouter/
-    ├── agent/RouteRankerTest.java            # 18 tests — heap boundaries; Mockito isolation
-    └── component/ShipmentAggregatorTest.java # 18 tests — null safety; UUID catalog; DFS graph
+core/src/                                    # the library: io.github.knandakumar25.cargorouter
+├── main/java/.../
+│   ├── Router.java                          # Public entry point: buildRoute, assess, recommend
+│   ├── Recommendation.java                  # A route worth switching to
+│   ├── WeatherSource.java                   # Interface for replacing the weather provider
+│   ├── OpenMeteoWeather.java                # Open-Meteo client; 34-city coordinate registry
+│   ├── WeatherReport.java                   # Weather value object
+│   ├── RiskAssessor.java                    # Worst-waypoint max-risk aggregation; trigger labeling
+│   ├── RouteRanker.java                     # PriorityQueue<RouteCandidate> min-heap; O(k log k)
+│   ├── RouteCandidate.java                  # Comparable heap node; compositeScore formula
+│   └── ShipmentAggregator.java              # DFS corridor graph (21 hubs); UUID catalog resolver
+└── test/java/.../                           # RouterTest, RouteRankerTest, ShipmentAggregatorTest
+
+service/src/main/java/com/logistics/cargorouter/     # the microservice
+├── CargoRouterApplication.java              # Entry point; @EnableScheduling; Router bean
+├── agent/
+│   ├── AgenticLoop.java                     # @Scheduled decision cycle (60 s fixed delay)
+│   └── RerouteDecider.java                  # Kafka publish; JPA audit write
+├── component/
+│   ├── RouteStatusController.java           # REST controller: /shipment/** endpoints
+│   └── ShipmentListener.java                # @KafkaListener; null validation; idempotent ingestion
+├── entity/                                  # JPA entities: RouteDecision, ShipmentRecord
+├── foundation/                              # Kafka DTOs: CargoShipment, RerouteCommand
+└── repository/                              # Spring Data repositories
 ```
 
 ---
 
 ## Configuration Reference
 
-All runtime parameters are externalized in `src/main/resources/application.yml`:
+All runtime parameters are externalized in `service/src/main/resources/application.yml`:
 
 | Property | Default | Description |
 |---|---|---|

@@ -29,7 +29,7 @@ export function codeToRisk(code, windKph) {
   return Math.min(base + Math.min((windKph / 80) * 0.15, 0.15), 1);
 }
 
-export function createWeatherMonitor(apiUrl) {
+export function createWeatherMonitor(apiUrl, logger = {}) {
   // Fails open: any API problem yields a zero-risk report.
   return {
     async assess(city) {
@@ -41,14 +41,14 @@ export function createWeatherMonitor(apiUrl) {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const current = (await response.json())?.current_weather;
         if (!current) {
-          console.warn(`Null weather response for ${city} - returning zero-risk`);
+          logger.warn?.(`Null weather response for ${city} - returning zero-risk`);
           return report(city);
         }
         const code = Number(current.weathercode ?? 0);
         const wind = Number(current.windspeed ?? 0);
         return report(city, wind, code, codeToRisk(code, wind));
       } catch (error) {
-        console.warn(`Weather API unavailable for ${city} (${error.message}), defaulting to zero risk`);
+        logger.warn?.(`Weather API unavailable for ${city} (${error.message}), defaulting to zero risk`);
         return report(city);
       }
     },

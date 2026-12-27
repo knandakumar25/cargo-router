@@ -1,13 +1,23 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace CargoRouter;
 
 public sealed record WeatherReport(string Location, double WindSpeedKph = 0, int WeatherCode = 0, double RiskScore = 0);
 
-/// <summary>Live weather per waypoint city from Open-Meteo (no API key required).</summary>
-public sealed class WeatherMonitor(HttpClient http, Settings settings, ILogger<WeatherMonitor> log)
+/// <summary>Supplies the weather for a city. Implement it to replace Open-Meteo.</summary>
+public interface IWeatherSource
 {
+    Task<WeatherReport> AssessAsync(string city, CancellationToken cancel = default);
+}
+
+/// <summary>Live weather per waypoint city from Open-Meteo (no API key required).</summary>
+public sealed class WeatherMonitor(HttpClient http, string apiUrl = WeatherMonitor.OpenMeteoUrl,
+    ILogger<WeatherMonitor>? log = null) : IWeatherSource
+{
+    public const string OpenMeteoUrl = "https://api.open-meteo.com/v1/forecast";
+
     private static readonly Dictionary<string, (double Lat, double Lon)> CityCoords = new()
     {
         ["Chicago"] = (41.8781, -87.6298), ["Indianapolis"] = (39.7684, -86.1581), ["Louisville"] = (38.2527, -85.7585),
@@ -31,11 +41,11 @@ public sealed class WeatherMonitor(HttpClient http, Settings settings, ILogger<W
         try
         {
             var url = string.Create(CultureInfo.InvariantCulture,
-                $"{settings.WeatherApiUrl}?latitude={coords.Lat}&longitude={coords.Lon}&current_weather=true");
+                $"{apiUrl}?latitude={coords.Lat}&longitude={coords.Lon}&current_weather=true");
             using var body = JsonDocument.Parse(await http.GetStringAsync(url, cancel));
             if (!body.RootElement.TryGetProperty("current_weather", out var current) || current.ValueKind != JsonValueKind.Object)
             {
-                log.LogWarning("Null weather response for {City} - returning zero-risk", city);
+                log?.LogWarning("Null weather response for {City} - returning zero-risk", city);
                 return new WeatherReport(city);
             }
             var code = current.TryGetProperty("weathercode", out var c) ? c.GetInt32() : 0;
@@ -44,7 +54,7 @@ public sealed class WeatherMonitor(HttpClient http, Settings settings, ILogger<W
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancel.IsCancellationRequested)
         {
-            log.LogWarning("Weather API unavailable for {City} ({Error}), defaulting to zero risk", city, error.Message);
+            log?.LogWarning("Weather API unavailable for {City} ({Error}), defaulting to zero risk", city, error.Message);
             return new WeatherReport(city);
         }
     }

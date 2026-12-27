@@ -1,16 +1,39 @@
 {
   "name": "cargo-router",
-  "version": "1.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Weather-aware cargo routing: assess a route's weather risk and recommend a safer one.",
+  "keywords": [
+    "logistics",
+    "routing",
+    "weather",
+    "freight"
+  ],
+  "license": "MIT",
+  "author": "Karthik Nandakumar",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/knandakumar25/cargo-router.git",
+    "directory": "NodeJS"
+  },
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "types": "./src/index.d.ts",
+  "files": [
+    "src"
+  ],
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/main.js",
+    "start": "node service/main.js",
     "test": "node --test"
   },
-  "dependencies": {
+  "devDependencies": {
     "@confluentinc/kafka-javascript": "^1.11.1"
   },
   "allowScripts": {

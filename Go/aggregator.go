@@ -1,4 +1,4 @@
-package main
+package cargorouter
 
 // Multi-hop routes from a static corridor graph, and warehouse ID to city resolution.
 
