@@ -6,16 +6,79 @@ the library.
 
 ## Libraries
 
-| Language | Install | Docs |
-|---|---|---|
-| Java | `io.github.knandakumar25:cargo-router:0.1.0` | [Java/](Java/README.md) |
-| Python | `pip install cargo-router` | [Python/](Python/README.md) |
-| C# | `dotnet add package CargoRouter` | [CSharp/](CSharp/README.md) |
-| Go | `go get github.com/knandakumar25/cargo-router/Go` | [Go/](Go/README.md) |
-| Rust | `cargo add cargo-router` | [Rust/](Rust/README.md) |
-| Node.js | `npm install cargo-router` | [NodeJS/](NodeJS/README.md) |
+| Language | Package | Needs | Docs |
+|---|---|---|---|
+| Java | [`io.github.knandakumar25:cargo-router`](https://central.sonatype.com/artifact/io.github.knandakumar25/cargo-router) | Java 25+ | [Java/](Java/README.md) |
+| Python | [`cargo-router`](https://pypi.org/project/cargo-router/) | Python 3.11+ | [Python/](Python/README.md) |
+| C# | [`CargoRouter`](https://www.nuget.org/packages/CargoRouter) | .NET 11+ | [CSharp/](CSharp/README.md) |
+| Go | [`github.com/knandakumar25/cargo-router/Go`](https://pkg.go.dev/github.com/knandakumar25/cargo-router/Go) | Go 1.27.5+ | [Go/](Go/README.md) |
+| Rust | [`cargo-router`](https://crates.io/crates/cargo-router) | Rust 1.88+ | [Rust/](Rust/README.md) |
+| Node.js | [`cargo-router`](https://www.npmjs.com/package/cargo-router) | Node.js 24+ | [NodeJS/](NodeJS/README.md) |
 
-The packages are not published yet; [RELEASING.md](RELEASING.md) has the steps. All are MIT licensed.
+All are MIT licensed. Each library's docs show how to use it.
+
+## Installation
+
+You only need the library for your language. None of them needs Kafka or a database.
+
+### Java
+
+Maven, in `pom.xml`:
+
+```xml
+<dependency>
+    <groupId>io.github.knandakumar25</groupId>
+    <artifactId>cargo-router</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+Gradle, in `build.gradle.kts`:
+
+```kotlin
+implementation("io.github.knandakumar25:cargo-router:0.1.0")
+```
+
+### Python
+
+```
+pip install cargo-router
+```
+
+### C#
+
+```
+dotnet add package CargoRouter
+```
+
+### Go
+
+From inside your module:
+
+```
+go get github.com/knandakumar25/cargo-router/Go@latest
+```
+
+Import it as `cargorouter "github.com/knandakumar25/cargo-router/Go"`.
+
+### Rust
+
+The library is async, so add Tokio too if your project doesn't have it:
+
+```
+cargo add cargo-router
+cargo add tokio --features macros,rt-multi-thread
+```
+
+Building it needs a C compiler (on Windows, the Visual Studio C++ build tools).
+
+### Node.js
+
+```
+npm install cargo-router
+```
+
+It is an ES module, so use `import` (set `"type": "module"` in your `package.json`).
 
 ## Services
 
